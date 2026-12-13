@@ -1,0 +1,109 @@
+name: Deploy
+
+# Deploy: push a tag named release_YYMMDD (anything may follow), e.g.
+#   git tag release_261213 && git push origin release_261213
+# Uses the same secrets/variables as undeploy.yml (see plant-classifier-app/README.md).
+on:
+  push:
+    tags:
+      - 'release_[0-9][0-9][0-9][0-9][0-9][0-9]*'
+  workflow_dispatch:
+    inputs:
+      retrain:
+        description: Rebuild the models even if they already exist
+        type: boolean
+        default: false
+
+concurrency:
+  group: vps-deploy          # shared with undeploy: never run side by side
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m compileall -q plant-classifier-app/app plant-classifier-app/scripts
+      - run: for f in plant-classifier-app/deploy/*/*.sh; do bash -n "$f"; done
+      - run: node --check plant-classifier-app/frontend/app.js
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60       # first deploy downloads the dataset and trains
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s' "$VPS_SSH_KEY" | tr -d '[:space:]' | base64 -d > ~/.ssh/id_deploy
+          [ -s ~/.ssh/id_deploy ] || { echo "::error::VPS_SSH_KEY is empty or not valid base64"; exit 1; }
+          [ "$(tail -c1 ~/.ssh/id_deploy | wc -l)" -eq 1 ] || echo >> ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::VPS_KNOWN_HOSTS not set; trusting the host key on first contact"
+            ssh-keyscan -p "${VPS_SSH_PORT:-22}" "$VPS_HOST" > ~/.ssh/known_hosts
+          fi
+
+      - name: Ship code and run deploy on the VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+          APP_DIR: ${{ secrets.VPS_APP_DIR }}
+          APP_USER: ${{ secrets.VPS_APP_USER }}
+          SERVICE: ${{ vars.VPS_SERVICE || 'plant-classifier' }}
+          PORT: ${{ secrets.VPS_PORT || '8000' }}
+          BIND: ${{ vars.VPS_BIND || '127.0.0.1' }}
+          RETRAIN: ${{ inputs.retrain && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-i ~/.ssh/id_deploy -p "${VPS_SSH_PORT:-22}" -o BatchMode=yes)
+          REMOTE="$VPS_USER@$VPS_HOST"
+          SUDO=""; [ "$VPS_USER" = "root" ] || SUDO="sudo -n"
+          STAGE="/tmp/deploy-${GITHUB_RUN_ID}"
+
+          ssh "${SSH_OPTS[@]}" "$REMOTE" "rm -rf '$STAGE' && mkdir -p '$STAGE' && $SUDO mkdir -p '${APP_DIR}'"
+          # code: stream the tracked tree (models/, venv/, caches on the VPS are left alone)
+          git archive --format=tar HEAD plant-classifier-app \
+            | ssh "${SSH_OPTS[@]}" "$REMOTE" "$SUDO tar -x -C '${APP_DIR}' --no-same-owner"
+          scp -P "${VPS_SSH_PORT:-22}" -i ~/.ssh/id_deploy -o BatchMode=yes \
+            plant-classifier-app/deploy/deploy/deploy.sh "$REMOTE:$STAGE/"
+
+          ssh "${SSH_OPTS[@]}" "$REMOTE" \
+            "$SUDO env SERVICE='$SERVICE' PORT='$PORT' BIND='$BIND' APP_DIR='${APP_DIR}' APP_USER='${APP_USER}' RETRAIN='$RETRAIN' bash '$STAGE/deploy.sh'; rc=\$?; rm -rf '$STAGE'; exit \$rc"
+
+      - name: Check the public endpoint
+        env:
+          VPS_DOMAIN: ${{ secrets.VPS_DOMAIN }}
+          VPS_PATH: ${{ secrets.VPS_PATH }}
+        run: |
+          if [ -z "$VPS_DOMAIN" ]; then echo "VPS_DOMAIN not set; skipping"; exit 0; fi
+          # e.g. https://domain.com + funplants -> https://domain.com/funplants/
+          PUBLIC_URL="${VPS_DOMAIN%/}/"
+          p="${VPS_PATH#/}"; p="${p%/}"
+          [ -z "$p" ] || PUBLIC_URL="${PUBLIC_URL}${p}/"
+          echo "Checking $PUBLIC_URL"
+          for i in 1 2 3 4 5; do
+            code="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$PUBLIC_URL" || true)"
+            [ "$code" = "200" ] && { echo "Public URL is up"; exit 0; }
+            sleep 5
+          done
+          echo "::error::Public URL did not return 200 (last: $code)"; exit 1

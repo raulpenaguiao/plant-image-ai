@@ -13,6 +13,7 @@ SERVICE="${SERVICE:-plant-classifier}"
 APP_DIR="${APP_DIR:-}"
 APP_USER="${APP_USER:-}"
 PORT="${PORT:-8000}"
+BIND="${BIND:-127.0.0.1}"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="/opt/${SERVICE}-maintenance"
 UNIT="/etc/systemd/system/${SERVICE}.service"
@@ -38,7 +39,7 @@ Description=Plant Classifier - retired (maintenance page)
 After=network.target
 
 [Service]
-Environment=HOST=127.0.0.1 PORT=${PORT}
+Environment=HOST=${BIND} PORT=${PORT}
 ExecStart=$(command -v python3) -I ${DEST}/server.py
 DynamicUser=yes
 Restart=always
@@ -107,7 +108,7 @@ systemctl is-enabled "$SERVICE" | grep -qx enabled
 systemctl is-active "$SERVICE" | grep -qx active
 for i in 1 2 3 4 5 6 7 8 9 10; do
   code="$(curl -s -o /tmp/.undeploy_body -w '%{http_code}' "http://127.0.0.1:${PORT}/" || true)"
-  [ "$code" = "410" ] && grep -q "not maintained anymore" /tmp/.undeploy_body && { rm -f /tmp/.undeploy_body; echo "OK: maintenance page is live (HTTP 410)"; exit 0; }
+  [ "$code" = "410" ] && grep -q "no longer maintained" /tmp/.undeploy_body && { rm -f /tmp/.undeploy_body; echo "OK: maintenance page is live (HTTP 410)"; exit 0; }
   sleep 1
 done
 rm -f /tmp/.undeploy_body

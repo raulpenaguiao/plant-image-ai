@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python syntax
+        run: python -m compileall -q plant-classifier-app/app plant-classifier-app/scripts plant-classifier-app/deploy
+      - name: Shell syntax
+        run: for f in plant-classifier-app/deploy/*/*.sh; do bash -n "$f"; done
+      - name: Frontend syntax
+        run: node --check plant-classifier-app/frontend/app.js
