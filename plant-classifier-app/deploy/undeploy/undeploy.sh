@@ -107,7 +107,7 @@ systemctl is-enabled "$SERVICE" | grep -qx enabled
 systemctl is-active "$SERVICE" | grep -qx active
 for i in 1 2 3 4 5 6 7 8 9 10; do
   code="$(curl -s -o /tmp/.undeploy_body -w '%{http_code}' "http://127.0.0.1:${PORT}/" || true)"
-  [ "$code" = "410" ] && grep -q "not maintained anymore" /tmp/.undeploy_body && { rm -f /tmp/.undeploy_body; echo "OK: maintenance page is live (HTTP 410)"; exit 0; }
+  [ "$code" = "410" ] && grep -q "no longer maintained" /tmp/.undeploy_body && { rm -f /tmp/.undeploy_body; echo "OK: maintenance page is live (HTTP 410)"; exit 0; }
   sleep 1
 done
 rm -f /tmp/.undeploy_body

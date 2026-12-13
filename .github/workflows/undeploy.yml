@@ -1,13 +1,11 @@
 name: Undeploy
 
-# Retire the site: push a tag named `undeploy` (or `undeploy/<anything>`, e.g. `undeploy/2026-11-17`).
-#   git tag undeploy && git push origin undeploy
-# To run it again with the same tag name, delete the tag first (git push origin :refs/tags/undeploy).
+# Retire the site: push a tag named unrelease_YYMMDD (anything may follow), e.g.
+#   git tag unrelease_261213 && git push origin unrelease_261213
 on:
   push:
     tags:
-      - undeploy
-      - 'undeploy/**'
+      - 'unrelease_[0-9][0-9][0-9][0-9][0-9][0-9]*'
 
 concurrency:
   group: vps-deploy          # never run alongside another deploy/undeploy
@@ -69,12 +67,12 @@ jobs:
 
       - name: Check the public endpoint
         env:
-          PUBLIC_URL: ${{ vars.VPS_PUBLIC_URL }}
+          PUBLIC_URL: ${{ secrets.VPS_ENDPOINT }}
         run: |
-          if [ -z "$PUBLIC_URL" ]; then echo "VPS_PUBLIC_URL not set; skipping"; exit 0; fi
+          if [ -z "$PUBLIC_URL" ]; then echo "VPS_ENDPOINT not set; skipping"; exit 0; fi
           for i in 1 2 3 4 5; do
             out="$(curl -sS -m 10 -w '\n%{http_code}' "$PUBLIC_URL" || true)"
-            if [ "${out##*$'\n'}" = "410" ] && grep -q "not maintained anymore" <<<"$out"; then
+            if [ "${out##*$'\n'}" = "410" ] && grep -q "no longer maintained" <<<"$out"; then
               echo "Public page is serving the maintenance notice"; exit 0
             fi
             sleep 3

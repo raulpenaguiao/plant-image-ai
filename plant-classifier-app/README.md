@@ -256,27 +256,23 @@ The `/predict` endpoint is limited to **10 requests per minute** per IP via Slow
 
 ---
 
-## CI/CD
+## CI/CD (tag-driven)
 
-- `.github/workflows/ci.yml` — on pull requests and non-`main` pushes: Python/shell/JS syntax checks.
-- `.github/workflows/deploy.yml` — on every push to `main` (or manually via *Run workflow*, with an optional "retrain" box): re-runs the checks, streams the code to the VPS with `git archive`, then runs `deploy/deploy/deploy.sh` there as root. The script creates the venv, installs `requirements.txt`, builds the models only if missing (first deploy takes a while), rewrites the `plant-classifier` systemd unit (this also revives a site retired with undeploy), restarts it and waits for HTTP 200. An optional final check hits `VPS_PUBLIC_URL`.
-
-It uses the same secrets and variables as the undeploy workflow (below), and shares its concurrency group. The job targets a GitHub environment named `production`, so you can add required reviewers there. `VPS_APP_DIR` is created if missing; `VPS_APP_USER` (default: owner of the folder, else root) is the account the service runs as — set it to a non-root user.
-
----
-
-## Retiring the site (undeploy)
-
-Pushing a tag named `undeploy` (or `undeploy/<anything>`) runs `.github/workflows/undeploy.yml`, which on the VPS:
-
-- replaces the `plant-classifier` systemd unit with a tiny stdlib server on `127.0.0.1:8000` that answers every request with the "not maintained anymore" page (HTTP 410). nginx is untouched; the unit is enabled, so it survives reboots
-- deletes `models/`, `static/sample_images/`, the virtualenv and the HuggingFace/torch/pip caches
+| Action | Tag | Workflow |
+|---|---|---|
+| Deploy | `release_YYMMDD*` (e.g. `release_261213`, `release_261213_v2`) | `.github/workflows/deploy.yml` |
+| Retire | `unrelease_YYMMDD*` | `.github/workflows/undeploy.yml` |
 
 ```bash
-git tag undeploy && git push origin undeploy
+git tag release_261213 && git push origin release_261213
+git tag unrelease_261213 && git push origin unrelease_261213
 ```
 
-Re-running with the same tag name requires deleting it first (`git push origin :refs/tags/undeploy`).
+Tag names must be new; to reuse one, delete it first (`git push origin :refs/tags/<tag>`).
 
-Repository **secrets**: `VPS_HOST`, `VPS_USER` (root, or a user with passwordless sudo), `VPS_SSH_KEY` (private key, **base64-encoded**: `base64 -w0 ~/.ssh/id_ed25519`), `VPS_APP_DIR` (root of the git checkout, the folder containing `plant-classifier-app/`), and optionally `VPS_PORT`, `VPS_APP_USER`, `VPS_KNOWN_HOSTS`.
-Repository **variables** (optional): `VPS_SERVICE` (default `plant-classifier`), `VPS_APP_PORT` (default `8000`), `VPS_PUBLIC_URL` (enables a final public check).
+**Deploy** streams the tagged code to the VPS and runs `deploy/deploy/deploy.sh`, which does everything in one go: venv, requirements, dataset download + model training (first run only; tick "retrain" when running manually to force it), the systemd unit, restart, health check, and a final check of `VPS_ENDPOINT`. The only manual one-time step is the nginx reverse proxy and TLS (see above), pointing at `127.0.0.1:<app port>`.
+
+**Unrelease** replaces the service with a tiny static page ("This web app is no longer maintained…", HTTP 410), and deletes the models, dataset images, virtualenv and caches. nginx is untouched. A later `release_*` tag brings the app back.
+
+Repository **secrets**: `VPS_HOST` (IP), `VPS_ENDPOINT` (public URL, e.g. `https://example.com`), `VPS_SSH_KEY` (private key, base64: `base64 -w0 ~/.ssh/id_ed25519`), `VPS_PORT` (SSH port, default 22), `VPS_USER` (root or passwordless sudo), `VPS_APP_DIR` (checkout/target folder), and optionally `VPS_APP_USER`, `VPS_KNOWN_HOSTS`.
+Repository **variables** (optional): `VPS_SERVICE` (default `plant-classifier`), `VPS_APP_PORT` (port the app listens on, default `8000`).

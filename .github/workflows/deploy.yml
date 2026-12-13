@@ -1,10 +1,12 @@
 name: Deploy
 
-# Deploys to the VPS on every push to main (and on demand from the Actions tab).
+# Deploy: push a tag named release_YYMMDD (anything may follow), e.g.
+#   git tag release_261213 && git push origin release_261213
 # Uses the same secrets/variables as undeploy.yml (see plant-classifier-app/README.md).
 on:
   push:
-    branches: [main]
+    tags:
+      - 'release_[0-9][0-9][0-9][0-9][0-9][0-9]*'
   workflow_dispatch:
     inputs:
       retrain:
@@ -89,9 +91,9 @@ jobs:
 
       - name: Check the public endpoint
         env:
-          PUBLIC_URL: ${{ vars.VPS_PUBLIC_URL }}
+          PUBLIC_URL: ${{ secrets.VPS_ENDPOINT }}
         run: |
-          if [ -z "$PUBLIC_URL" ]; then echo "VPS_PUBLIC_URL not set; skipping"; exit 0; fi
+          if [ -z "$PUBLIC_URL" ]; then echo "VPS_ENDPOINT not set; skipping"; exit 0; fi
           for i in 1 2 3 4 5; do
             code="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$PUBLIC_URL" || true)"
             [ "$code" = "200" ] && { echo "Public URL is up"; exit 0; }
