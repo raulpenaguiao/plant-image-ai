@@ -270,7 +270,7 @@ git tag unrelease_261213 && git push origin unrelease_261213
 
 Tag names must be new; to reuse one, delete it first (`git push origin :refs/tags/<tag>`).
 
-**Deploy** streams the tagged code to the VPS and runs `deploy/deploy/deploy.sh`, which does everything in one go: venv, requirements, dataset download + model training (first run only; tick "retrain" when running manually to force it), the systemd unit, restart, health check, and a final check of `VPS_ENDPOINT`. The only manual one-time step is the nginx reverse proxy and TLS. To serve the app at `domain.com/funplants/`, add this inside the `server { ... }` block (the trailing slashes make nginx strip the prefix, and the frontend uses relative URLs, so no app change is needed):
+**Deploy** streams the tagged code to the VPS and runs `deploy/deploy/deploy.sh`, which does everything in one go: venv, requirements, dataset download + model training (first run only; tick "retrain" when running manually to force it), the systemd unit, restart, health check, and a final check of `VPS_DOMAIN`/`VPS_PATH`. The only manual one-time step is the nginx reverse proxy and TLS. To serve the app at `domain.com/funplants/`, add this inside the `server { ... }` block (the trailing slashes make nginx strip the prefix, and the frontend uses relative URLs, so no app change is needed):
 
 ```nginx
 location = /funplants { return 301 /funplants/; }
