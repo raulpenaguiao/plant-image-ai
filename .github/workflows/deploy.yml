@@ -80,6 +80,12 @@ jobs:
           STAGE="/tmp/deploy-${GITHUB_RUN_ID}"
 
           ssh "${SSH_OPTS[@]}" "$REMOTE" "rm -rf '$STAGE' && mkdir -p '$STAGE' '${APP_DIR}'"
+          # no sudo: every existing file in APP_DIR must belong to this user
+          ssh "${SSH_OPTS[@]}" "$REMOTE" "[ -w '${APP_DIR}' ] && ! find '${APP_DIR}' ! -user \"\$(id -un)\" -print -quit | grep -q ." || {
+            echo "::error::VPS_APP_DIR ($APP_DIR) is not writable by $VPS_USER, or contains files owned by another user (e.g. from an earlier root deploy)."
+            echo "::error::Fix: point VPS_APP_DIR at a new folder in $VPS_USER's home (models will be retrained), or have an admin run once: sudo chown -R $VPS_USER: '$APP_DIR'"
+            exit 1
+          }
           # code: stream the tracked tree (models/, venv/, caches on the VPS are left alone)
           git archive --format=tar HEAD plant-classifier-app \
             | ssh "${SSH_OPTS[@]}" "$REMOTE" "tar -x -C '${APP_DIR}' --no-same-owner"
