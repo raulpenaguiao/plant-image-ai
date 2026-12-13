@@ -1,0 +1,110 @@
+name: Train model
+
+# Trains the classifier on the GitHub runner and uploads the result to the VPS.
+# Push a tag named model_YYMMDD (anything may follow), e.g.
+#   git tag model_261213 && git push origin model_261213
+# Run this before the first release_* deploy, and again whenever the training should be redone.
+# If the app is already deployed it is restarted with the new models. Runs as the SSH user (no sudo).
+on:
+  push:
+    tags:
+      - 'model_[0-9][0-9][0-9][0-9][0-9][0-9]*'
+
+concurrency:
+  group: vps-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: plant-classifier-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: plant-classifier-app/requirements.txt
+      - name: Free disk space
+        working-directory: .
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
+      - run: pip install -r requirements.txt
+      - name: Download data, train, build index
+        run: python scripts/prepare_data.py
+      - name: Check outputs
+        run: |
+          for f in linear_probe.pkl labels.json faiss.index faiss_meta.json; do test -s "models/$f"; done
+          du -sh models static/sample_images
+      - name: Pack
+        run: tar -czf ../model-bundle.tgz models static/sample_images
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-bundle
+          path: model-bundle.tgz
+          retention-days: 30
+
+  upload:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: model-bundle
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s' "$VPS_SSH_KEY" | tr -d '[:space:]' | base64 -d > ~/.ssh/id_deploy
+          [ -s ~/.ssh/id_deploy ] || { echo "::error::VPS_SSH_KEY is empty or not valid base64"; exit 1; }
+          [ "$(tail -c1 ~/.ssh/id_deploy | wc -l)" -eq 1 ] || echo >> ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::VPS_KNOWN_HOSTS not set; trusting the host key on first contact"
+            ssh-keyscan -p "${VPS_SSH_PORT:-22}" "$VPS_HOST" > ~/.ssh/known_hosts
+          fi
+
+      - name: Upload models to the VPS and restart the app
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+          APP_DIR: ${{ secrets.VPS_APP_DIR }}
+          SERVICE: ${{ vars.VPS_SERVICE || 'plant-classifier' }}
+          PORT: ${{ secrets.VPS_PORT || '8000' }}
+          BIND: ${{ vars.VPS_BIND || '127.0.0.1' }}
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-i ~/.ssh/id_deploy -p "${VPS_SSH_PORT:-22}" -o BatchMode=yes)
+          REMOTE="$VPS_USER@$VPS_HOST"
+          STAGE="/tmp/model-${GITHUB_RUN_ID}"
+          APP="${APP_DIR}/plant-classifier-app"
+
+          ssh "${SSH_OPTS[@]}" "$REMOTE" "rm -rf '$STAGE' && mkdir -p '$STAGE' '$APP'"
+          ssh "${SSH_OPTS[@]}" "$REMOTE" "[ -w '${APP_DIR}' ] && ! find '${APP_DIR}' ! -user \"\$(id -un)\" -print -quit | grep -q ." || {
+            echo "::error::VPS_APP_DIR ($APP_DIR) is not writable by $VPS_USER, or contains files owned by another user."
+            echo "::error::Use a new folder in $VPS_USER's home, or have an admin run once: sudo chown -R $VPS_USER: '$APP_DIR'"
+            exit 1
+          }
+          # replace models and gallery images atomically-ish
+          ssh "${SSH_OPTS[@]}" "$REMOTE" "mkdir -p '$APP/static' && rm -rf '$APP/models' '$APP/static/sample_images'"
+          ssh "${SSH_OPTS[@]}" "$REMOTE" "tar -xz -C '$APP' --no-same-owner" < model-bundle.tgz
+          scp -P "${VPS_SSH_PORT:-22}" -i ~/.ssh/id_deploy -o BatchMode=yes \
+            plant-classifier-app/deploy/common.sh plant-classifier-app/deploy/model/restart.sh "$REMOTE:$STAGE/"
+          ssh "${SSH_OPTS[@]}" "$REMOTE" \
+            "env SERVICE='$SERVICE' PORT='$PORT' BIND='$BIND' APP_DIR='${APP_DIR}' bash '$STAGE/restart.sh'; rc=\$?; rm -rf '$STAGE'; exit \$rc"

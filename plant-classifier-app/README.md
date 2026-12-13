@@ -260,17 +260,21 @@ The `/predict` endpoint is limited to **10 requests per minute** per IP via Slow
 
 | Action | Tag | Workflow |
 |---|---|---|
+| Train model | `model_YYMMDD*` | `.github/workflows/model.yml` |
 | Deploy | `release_YYMMDD*` (e.g. `release_261213`, `release_261213_v2`) | `.github/workflows/deploy.yml` |
 | Retire | `unrelease_YYMMDD*` | `.github/workflows/undeploy.yml` |
 
 ```bash
-git tag release_261213 && git push origin release_261213
+git tag model_261213 && git push origin model_261213      # 1st: train on the GitHub runner, upload to the VPS
+git tag release_261213 && git push origin release_261213  # 2nd: deploy the code
 git tag unrelease_261213 && git push origin unrelease_261213
 ```
 
 Tag names must be new; to reuse one, delete it first (`git push origin :refs/tags/<tag>`).
 
-**Deploy** streams the tagged code to the VPS and runs `deploy/deploy/deploy.sh`, which does everything in one go: venv, requirements, dataset download + model training (first run only; tick "retrain" when running manually to force it), the systemd unit, restart, health check, and a final check of `VPS_DOMAIN`/`VPS_PATH`. The only manual one-time step is the nginx reverse proxy and TLS. To serve the app at `domain.com/funplants/`, add this inside the `server { ... }` block (the trailing slashes make nginx strip the prefix, and the frontend uses relative URLs, so no app change is needed):
+**Train model** runs `scripts/prepare_data.py` on the GitHub runner (dataset download, MLP training, FAISS index), keeps the result as a 30-day workflow artifact, uploads `models/` and `static/sample_images/` to the VPS and restarts the app if it is already deployed. The VPS therefore never needs the RAM, disk or outbound access for training. Push a `model_*` tag before the first release, and again whenever you want to retrain.
+
+**Deploy** streams the tagged code to the VPS and runs `deploy/deploy/deploy.sh`: venv, requirements, the systemd unit, restart, health check, and a final check of `VPS_DOMAIN`/`VPS_PATH`. It fails with a clear message if the models haven't been uploaded yet. The only manual one-time step is the nginx reverse proxy and TLS. To serve the app at `domain.com/funplants/`, add this inside the `server { ... }` block (the trailing slashes make nginx strip the prefix, and the frontend uses relative URLs, so no app change is needed):
 
 ```nginx
 location = /funplants { return 301 /funplants/; }
