@@ -48,7 +48,6 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
           APP_DIR: ${{ secrets.VPS_APP_DIR }}
-          APP_USER: ${{ secrets.VPS_APP_USER }}
           SERVICE: ${{ vars.VPS_SERVICE || 'plant-classifier' }}
           PORT: ${{ secrets.VPS_PORT || '8000' }}
           BIND: ${{ vars.VPS_BIND || '127.0.0.1' }}
@@ -60,11 +59,10 @@ jobs:
 
           ssh "${SSH_OPTS[@]}" "$REMOTE" "rm -rf '$STAGE' && mkdir -p '$STAGE'"
           scp -P "${VPS_SSH_PORT:-22}" -i ~/.ssh/id_deploy -o BatchMode=yes \
-            plant-classifier-app/deploy/undeploy/{undeploy.sh,server.py,index.html} "$REMOTE:$STAGE/"
+            plant-classifier-app/deploy/common.sh plant-classifier-app/deploy/undeploy/{undeploy.sh,server.py,index.html} "$REMOTE:$STAGE/"
 
-          SUDO=""; [ "$VPS_USER" = "root" ] || SUDO="sudo -n"
           ssh "${SSH_OPTS[@]}" "$REMOTE" \
-            "$SUDO env SERVICE='$SERVICE' PORT='$PORT' BIND='$BIND' APP_DIR='${APP_DIR}' APP_USER='${APP_USER}' bash '$STAGE/undeploy.sh'; rc=\$?; rm -rf '$STAGE'; exit \$rc"
+            "env SERVICE='$SERVICE' PORT='$PORT' BIND='$BIND' APP_DIR='${APP_DIR}' bash '$STAGE/undeploy.sh'; rc=\$?; rm -rf '$STAGE'; exit \$rc"
 
       - name: Check the public endpoint
         env:

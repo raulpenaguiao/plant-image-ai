@@ -284,7 +284,9 @@ location /funplants/ {
 }
 ```
 
+**No root needed.** Everything runs as `VPS_USER`. The app runs as a `systemd --user` service (or, if user systemd isn't available, a background process restarted by a crontab `@reboot` entry). One optional, one-time admin step: `sudo loginctl enable-linger <VPS_USER>`, which lets the user service keep running without a login session and start after a reboot; the workflow log warns if it is off. If an older root-level `plant-classifier` service is still holding the port, an admin has to stop it once (`sudo systemctl disable --now plant-classifier`).
+
 **Unrelease** replaces the service with a tiny static page ("This web app is no longer maintained…", HTTP 410), and deletes the models, dataset images, virtualenv and caches. nginx is untouched. A later `release_*` tag brings the app back.
 
-Repository **secrets**: `VPS_HOST` (IP), `VPS_DOMAIN` (site root, e.g. `https://domain.com`; used for the final check) and `VPS_PATH` (sub-path the app is served under, e.g. `funplants`; empty if served at the root), `VPS_SSH_KEY` (private key, base64: `base64 -w0 ~/.ssh/id_ed25519`), `VPS_PORT` (SSH port, default 22), `VPS_USER` (root or passwordless sudo), `VPS_APP_DIR` (checkout/target folder), and optionally `VPS_APP_USER`, `VPS_KNOWN_HOSTS`.
+Repository **secrets**: `VPS_HOST` (IP), `VPS_DOMAIN` (site root, e.g. `https://domain.com`; used for the final check) and `VPS_PATH` (sub-path the app is served under, e.g. `funplants`; empty if served at the root), `VPS_SSH_KEY` (private key, base64: `base64 -w0 ~/.ssh/id_ed25519`), `VPS_PORT` (SSH port, default 22), `VPS_USER` (a normal user: **no sudo or root needed**), `VPS_APP_DIR` (checkout/target folder), and optionally `VPS_APP_USER`, `VPS_KNOWN_HOSTS`.
 Repository **variables** (optional): `VPS_SERVICE` (default `plant-classifier`), `VPS_APP_PORT` (port the app listens on, default `8000`).

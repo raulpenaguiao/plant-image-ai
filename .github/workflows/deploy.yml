@@ -2,6 +2,7 @@ name: Deploy
 
 # Deploy: push a tag named release_YYMMDD (anything may follow), e.g.
 #   git tag release_261213 && git push origin release_261213
+# Runs entirely as the (unprivileged) SSH user: no sudo/root needed.
 # Uses the same secrets/variables as undeploy.yml (see plant-classifier-app/README.md).
 on:
   push:
@@ -68,7 +69,6 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
           APP_DIR: ${{ secrets.VPS_APP_DIR }}
-          APP_USER: ${{ secrets.VPS_APP_USER }}
           SERVICE: ${{ vars.VPS_SERVICE || 'plant-classifier' }}
           PORT: ${{ secrets.VPS_PORT || '8000' }}
           BIND: ${{ vars.VPS_BIND || '127.0.0.1' }}
@@ -77,18 +77,17 @@ jobs:
           set -euo pipefail
           SSH_OPTS=(-i ~/.ssh/id_deploy -p "${VPS_SSH_PORT:-22}" -o BatchMode=yes)
           REMOTE="$VPS_USER@$VPS_HOST"
-          SUDO=""; [ "$VPS_USER" = "root" ] || SUDO="sudo -n"
           STAGE="/tmp/deploy-${GITHUB_RUN_ID}"
 
-          ssh "${SSH_OPTS[@]}" "$REMOTE" "rm -rf '$STAGE' && mkdir -p '$STAGE' && $SUDO mkdir -p '${APP_DIR}'"
+          ssh "${SSH_OPTS[@]}" "$REMOTE" "rm -rf '$STAGE' && mkdir -p '$STAGE' '${APP_DIR}'"
           # code: stream the tracked tree (models/, venv/, caches on the VPS are left alone)
           git archive --format=tar HEAD plant-classifier-app \
-            | ssh "${SSH_OPTS[@]}" "$REMOTE" "$SUDO tar -x -C '${APP_DIR}' --no-same-owner"
+            | ssh "${SSH_OPTS[@]}" "$REMOTE" "tar -x -C '${APP_DIR}' --no-same-owner"
           scp -P "${VPS_SSH_PORT:-22}" -i ~/.ssh/id_deploy -o BatchMode=yes \
-            plant-classifier-app/deploy/deploy/deploy.sh "$REMOTE:$STAGE/"
+            plant-classifier-app/deploy/common.sh plant-classifier-app/deploy/deploy/deploy.sh "$REMOTE:$STAGE/"
 
           ssh "${SSH_OPTS[@]}" "$REMOTE" \
-            "$SUDO env SERVICE='$SERVICE' PORT='$PORT' BIND='$BIND' APP_DIR='${APP_DIR}' APP_USER='${APP_USER}' RETRAIN='$RETRAIN' bash '$STAGE/deploy.sh'; rc=\$?; rm -rf '$STAGE'; exit \$rc"
+            "env SERVICE='$SERVICE' PORT='$PORT' BIND='$BIND' APP_DIR='${APP_DIR}' RETRAIN='$RETRAIN' bash '$STAGE/deploy.sh'; rc=\$?; rm -rf '$STAGE'; exit \$rc"
 
       - name: Check the public endpoint
         env:
