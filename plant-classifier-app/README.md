@@ -289,4 +289,4 @@ location /funplants/ {
 **Unrelease** replaces the service with a tiny static page ("This web app is no longer maintained…", HTTP 410), and deletes the models, dataset images, virtualenv and caches. nginx is untouched. A later `release_*` tag brings the app back.
 
 Repository **secrets**: `VPS_HOST` (IP), `VPS_USER` (a normal user: **no sudo or root needed**), `VPS_SSH_KEY` (private key, base64: `base64 -w0 ~/.ssh/id_ed25519`), `VPS_APP_DIR` (target folder, must be writable by `VPS_USER`, e.g. `/home/<user>/plant-image-ai`), and optionally `VPS_PORT` (port the web page is served on, default `8000`, must be above 1024), `VPS_SSH_PORT` (default 22), `VPS_DOMAIN` (site root, e.g. `https://domain.com`, for the final check), `VPS_PATH` (sub-path, e.g. `funplants`), `VPS_KNOWN_HOSTS`.
-Repository **variables** (optional): `VPS_SERVICE` (default `plant-classifier`), `VPS_APP_PORT` (port the app listens on, default `8000`).
+Repository **variables** (optional): `VPS_SERVICE` (default `plant-classifier`), `VPS_BIND` (listen address; default `127.0.0.1` behind nginx, `0.0.0.0` to serve `domain:PORT` directly, and open the port in your firewall).
