@@ -270,7 +270,7 @@ git tag unrelease_261213 && git push origin unrelease_261213
 
 Tag names must be new; to reuse one, delete it first (`git push origin :refs/tags/<tag>`).
 
-**Deploy** streams the tagged code to the VPS and runs `deploy/deploy/deploy.sh`, which does everything in one go: venv, requirements, dataset download + model training (first run only; tick "retrain" when running manually to force it), the systemd unit, restart, health check, and a final check of `VPS_ENDPOINT`. The only manual one-time step is the nginx reverse proxy and TLS (see above), pointing at `127.0.0.1:<app port>`.
+**Deploy** streams the tagged code to the VPS and runs `deploy/deploy/deploy.sh`, which does everything in one go: venv, requirements, dataset download + model training (first run only; tick "retrain" when running manually to force it), the systemd unit, restart, health check, and a final check of `VPS_ENDPOINT`. The only manual one-time step is the nginx reverse proxy and TLS (see above), pointing at `127.0.0.1:VPS_PORT`.
 
 **Unrelease** replaces the service with a tiny static page ("This web app is no longer maintained…", HTTP 410), and deletes the models, dataset images, virtualenv and caches. nginx is untouched. A later `release_*` tag brings the app back.
 

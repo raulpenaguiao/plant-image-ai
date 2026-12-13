@@ -8,18 +8,21 @@
 #   APP_DIR   git checkout root (folder that contains plant-classifier-app/)   [required]
 #   APP_USER  user the service runs as (default: owner of APP_DIR)
 #   SERVICE   systemd unit name           (default: plant-classifier)
-#   PORT      port uvicorn listens on     (default: 8000)
+#   PORT      port the web page is served on (default: 8000)
+#   BIND      address to listen on (default: 127.0.0.1; use 0.0.0.0 to serve domain:PORT directly)
 #   RETRAIN   "1" to rebuild models even if they exist
 set -euo pipefail
 
 SERVICE="${SERVICE:-plant-classifier}"
 PORT="${PORT:-8000}"
+BIND="${BIND:-127.0.0.1}"
 RETRAIN="${RETRAIN:-0}"
 APP_DIR="${APP_DIR:?APP_DIR is required}"
 UNIT="/etc/systemd/system/${SERVICE}.service"
 
 [ "$(id -u)" -eq 0 ] || { echo "must run as root" >&2; exit 1; }
 [[ "$SERVICE" =~ ^[A-Za-z0-9_.@-]+$ ]] || { echo "bad SERVICE: $SERVICE" >&2; exit 1; }
+[[ "$BIND" =~ ^[0-9A-Fa-f.:]+$ ]] || { echo "bad BIND: $BIND" >&2; exit 1; }
 [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "bad PORT: $PORT" >&2; exit 1; }
 [ -d "$APP_DIR/plant-classifier-app" ] || { echo "missing $APP_DIR/plant-classifier-app" >&2; exit 1; }
 APP="$(cd "$APP_DIR/plant-classifier-app" && pwd)"
@@ -58,7 +61,7 @@ After=network.target
 [Service]
 User=${APP_USER}
 WorkingDirectory=${APP}
-ExecStart=${APP}/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port ${PORT}
+ExecStart=${APP}/venv/bin/uvicorn app.main:app --host ${BIND} --port ${PORT}
 Restart=on-failure
 RestartSec=3
 

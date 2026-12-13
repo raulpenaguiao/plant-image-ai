@@ -47,7 +47,7 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
         run: |
           set -euo pipefail
           install -m 700 -d ~/.ssh
@@ -59,22 +59,23 @@ jobs:
             printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           else
             echo "::warning::VPS_KNOWN_HOSTS not set; trusting the host key on first contact"
-            ssh-keyscan -p "${VPS_PORT:-22}" "$VPS_HOST" > ~/.ssh/known_hosts
+            ssh-keyscan -p "${VPS_SSH_PORT:-22}" "$VPS_HOST" > ~/.ssh/known_hosts
           fi
 
       - name: Ship code and run deploy on the VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
           APP_DIR: ${{ secrets.VPS_APP_DIR }}
           APP_USER: ${{ secrets.VPS_APP_USER }}
           SERVICE: ${{ vars.VPS_SERVICE || 'plant-classifier' }}
-          PORT: ${{ vars.VPS_APP_PORT || '8000' }}
+          PORT: ${{ secrets.VPS_PORT || '8000' }}
+          BIND: ${{ vars.VPS_BIND || '127.0.0.1' }}
           RETRAIN: ${{ inputs.retrain && '1' || '0' }}
         run: |
           set -euo pipefail
-          SSH_OPTS=(-i ~/.ssh/id_deploy -p "${VPS_PORT:-22}" -o BatchMode=yes)
+          SSH_OPTS=(-i ~/.ssh/id_deploy -p "${VPS_SSH_PORT:-22}" -o BatchMode=yes)
           REMOTE="$VPS_USER@$VPS_HOST"
           SUDO=""; [ "$VPS_USER" = "root" ] || SUDO="sudo -n"
           STAGE="/tmp/deploy-${GITHUB_RUN_ID}"
@@ -83,11 +84,11 @@ jobs:
           # code: stream the tracked tree (models/, venv/, caches on the VPS are left alone)
           git archive --format=tar HEAD plant-classifier-app \
             | ssh "${SSH_OPTS[@]}" "$REMOTE" "$SUDO tar -x -C '${APP_DIR}' --no-same-owner"
-          scp -P "${VPS_PORT:-22}" -i ~/.ssh/id_deploy -o BatchMode=yes \
+          scp -P "${VPS_SSH_PORT:-22}" -i ~/.ssh/id_deploy -o BatchMode=yes \
             plant-classifier-app/deploy/deploy/deploy.sh "$REMOTE:$STAGE/"
 
           ssh "${SSH_OPTS[@]}" "$REMOTE" \
-            "$SUDO env SERVICE='$SERVICE' PORT='$PORT' APP_DIR='${APP_DIR}' APP_USER='${APP_USER}' RETRAIN='$RETRAIN' bash '$STAGE/deploy.sh'; rc=\$?; rm -rf '$STAGE'; exit \$rc"
+            "$SUDO env SERVICE='$SERVICE' PORT='$PORT' BIND='$BIND' APP_DIR='${APP_DIR}' APP_USER='${APP_USER}' RETRAIN='$RETRAIN' bash '$STAGE/deploy.sh'; rc=\$?; rm -rf '$STAGE'; exit \$rc"
 
       - name: Check the public endpoint
         env:

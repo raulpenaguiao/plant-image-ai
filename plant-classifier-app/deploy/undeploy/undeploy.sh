@@ -13,6 +13,7 @@ SERVICE="${SERVICE:-plant-classifier}"
 APP_DIR="${APP_DIR:-}"
 APP_USER="${APP_USER:-}"
 PORT="${PORT:-8000}"
+BIND="${BIND:-127.0.0.1}"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="/opt/${SERVICE}-maintenance"
 UNIT="/etc/systemd/system/${SERVICE}.service"
@@ -38,7 +39,7 @@ Description=Plant Classifier - retired (maintenance page)
 After=network.target
 
 [Service]
-Environment=HOST=127.0.0.1 PORT=${PORT}
+Environment=HOST=${BIND} PORT=${PORT}
 ExecStart=$(command -v python3) -I ${DEST}/server.py
 DynamicUser=yes
 Restart=always
