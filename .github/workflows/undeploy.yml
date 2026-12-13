@@ -68,9 +68,15 @@ jobs:
 
       - name: Check the public endpoint
         env:
-          PUBLIC_URL: ${{ secrets.VPS_ENDPOINT }}
+          VPS_DOMAIN: ${{ secrets.VPS_DOMAIN }}
+          VPS_PATH: ${{ secrets.VPS_PATH }}
         run: |
-          if [ -z "$PUBLIC_URL" ]; then echo "VPS_ENDPOINT not set; skipping"; exit 0; fi
+          if [ -z "$VPS_DOMAIN" ]; then echo "VPS_DOMAIN not set; skipping"; exit 0; fi
+          # e.g. https://domain.com + funplants -> https://domain.com/funplants/
+          PUBLIC_URL="${VPS_DOMAIN%/}/"
+          p="${VPS_PATH#/}"; p="${p%/}"
+          [ -z "$p" ] || PUBLIC_URL="${PUBLIC_URL}${p}/"
+          echo "Checking $PUBLIC_URL"
           for i in 1 2 3 4 5; do
             out="$(curl -sS -m 10 -w '\n%{http_code}' "$PUBLIC_URL" || true)"
             if [ "${out##*$'\n'}" = "410" ] && grep -q "no longer maintained" <<<"$out"; then

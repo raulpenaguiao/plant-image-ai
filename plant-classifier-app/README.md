@@ -270,9 +270,21 @@ git tag unrelease_261213 && git push origin unrelease_261213
 
 Tag names must be new; to reuse one, delete it first (`git push origin :refs/tags/<tag>`).
 
-**Deploy** streams the tagged code to the VPS and runs `deploy/deploy/deploy.sh`, which does everything in one go: venv, requirements, dataset download + model training (first run only; tick "retrain" when running manually to force it), the systemd unit, restart, health check, and a final check of `VPS_ENDPOINT`. The only manual one-time step is the nginx reverse proxy and TLS (see above), pointing at `127.0.0.1:VPS_PORT`.
+**Deploy** streams the tagged code to the VPS and runs `deploy/deploy/deploy.sh`, which does everything in one go: venv, requirements, dataset download + model training (first run only; tick "retrain" when running manually to force it), the systemd unit, restart, health check, and a final check of `VPS_ENDPOINT`. The only manual one-time step is the nginx reverse proxy and TLS. To serve the app at `domain.com/funplants/`, add this inside the `server { ... }` block (the trailing slashes make nginx strip the prefix, and the frontend uses relative URLs, so no app change is needed):
+
+```nginx
+location = /funplants { return 301 /funplants/; }
+location /funplants/ {
+    proxy_pass http://127.0.0.1:8000/;   # VPS_PORT
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    client_max_body_size 10M;
+    proxy_read_timeout 30s;
+}
+```
 
 **Unrelease** replaces the service with a tiny static page ("This web app is no longer maintained…", HTTP 410), and deletes the models, dataset images, virtualenv and caches. nginx is untouched. A later `release_*` tag brings the app back.
 
-Repository **secrets**: `VPS_HOST` (IP), `VPS_ENDPOINT` (public URL, e.g. `https://example.com`), `VPS_SSH_KEY` (private key, base64: `base64 -w0 ~/.ssh/id_ed25519`), `VPS_PORT` (SSH port, default 22), `VPS_USER` (root or passwordless sudo), `VPS_APP_DIR` (checkout/target folder), and optionally `VPS_APP_USER`, `VPS_KNOWN_HOSTS`.
+Repository **secrets**: `VPS_HOST` (IP), `VPS_DOMAIN` (site root, e.g. `https://domain.com`; used for the final check) and `VPS_PATH` (sub-path the app is served under, e.g. `funplants`; empty if served at the root), `VPS_SSH_KEY` (private key, base64: `base64 -w0 ~/.ssh/id_ed25519`), `VPS_PORT` (SSH port, default 22), `VPS_USER` (root or passwordless sudo), `VPS_APP_DIR` (checkout/target folder), and optionally `VPS_APP_USER`, `VPS_KNOWN_HOSTS`.
 Repository **variables** (optional): `VPS_SERVICE` (default `plant-classifier`), `VPS_APP_PORT` (port the app listens on, default `8000`).
