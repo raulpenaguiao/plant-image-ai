@@ -256,6 +256,15 @@ The `/predict` endpoint is limited to **10 requests per minute** per IP via Slow
 
 ---
 
+## CI/CD
+
+- `.github/workflows/ci.yml` — on pull requests and non-`main` pushes: Python/shell/JS syntax checks.
+- `.github/workflows/deploy.yml` — on every push to `main` (or manually via *Run workflow*, with an optional "retrain" box): re-runs the checks, streams the code to the VPS with `git archive`, then runs `deploy/deploy/deploy.sh` there as root. The script creates the venv, installs `requirements.txt`, builds the models only if missing (first deploy takes a while), rewrites the `plant-classifier` systemd unit (this also revives a site retired with undeploy), restarts it and waits for HTTP 200. An optional final check hits `VPS_PUBLIC_URL`.
+
+It uses the same secrets and variables as the undeploy workflow (below), and shares its concurrency group. The job targets a GitHub environment named `production`, so you can add required reviewers there. `VPS_APP_DIR` is created if missing; `VPS_APP_USER` (default: owner of the folder, else root) is the account the service runs as — set it to a non-root user.
+
+---
+
 ## Retiring the site (undeploy)
 
 Pushing a tag named `undeploy` (or `undeploy/<anything>`) runs `.github/workflows/undeploy.yml`, which on the VPS:
