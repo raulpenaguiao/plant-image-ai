@@ -2,18 +2,13 @@ name: Deploy
 
 # Deploy: push a tag named release_YYMMDD (anything may follow), e.g.
 #   git tag release_261213 && git push origin release_261213
+# Needs the models on the VPS first: push a model_YYMMDD tag (model.yml) before the first release.
 # Runs entirely as the (unprivileged) SSH user: no sudo/root needed.
 # Uses the same secrets/variables as undeploy.yml (see plant-classifier-app/README.md).
 on:
   push:
     tags:
       - 'release_[0-9][0-9][0-9][0-9][0-9][0-9]*'
-  workflow_dispatch:
-    inputs:
-      retrain:
-        description: Rebuild the models even if they already exist
-        type: boolean
-        default: false
 
 concurrency:
   group: vps-deploy          # shared with undeploy: never run side by side
@@ -38,7 +33,7 @@ jobs:
   deploy:
     needs: check
     runs-on: ubuntu-latest
-    timeout-minutes: 60       # first deploy downloads the dataset and trains
+    timeout-minutes: 20
     environment: production
     steps:
       - uses: actions/checkout@v4
@@ -72,7 +67,6 @@ jobs:
           SERVICE: ${{ vars.VPS_SERVICE || 'plant-classifier' }}
           PORT: ${{ secrets.VPS_PORT || '8000' }}
           BIND: ${{ vars.VPS_BIND || '127.0.0.1' }}
-          RETRAIN: ${{ inputs.retrain && '1' || '0' }}
         run: |
           set -euo pipefail
           SSH_OPTS=(-i ~/.ssh/id_deploy -p "${VPS_SSH_PORT:-22}" -o BatchMode=yes)
@@ -80,6 +74,12 @@ jobs:
           STAGE="/tmp/deploy-${GITHUB_RUN_ID}"
 
           ssh "${SSH_OPTS[@]}" "$REMOTE" "rm -rf '$STAGE' && mkdir -p '$STAGE' '${APP_DIR}'"
+          # no sudo: every existing file in APP_DIR must belong to this user
+          ssh "${SSH_OPTS[@]}" "$REMOTE" "[ -w '${APP_DIR}' ] && ! find '${APP_DIR}' ! -user \"\$(id -un)\" -print -quit | grep -q ." || {
+            echo "::error::VPS_APP_DIR ($APP_DIR) is not writable by $VPS_USER, or contains files owned by another user (e.g. from an earlier root deploy)."
+            echo "::error::Fix: point VPS_APP_DIR at a new folder in $VPS_USER's home (models will be retrained), or have an admin run once: sudo chown -R $VPS_USER: '$APP_DIR'"
+            exit 1
+          }
           # code: stream the tracked tree (models/, venv/, caches on the VPS are left alone)
           git archive --format=tar HEAD plant-classifier-app \
             | ssh "${SSH_OPTS[@]}" "$REMOTE" "tar -x -C '${APP_DIR}' --no-same-owner"
@@ -87,7 +87,7 @@ jobs:
             plant-classifier-app/deploy/common.sh plant-classifier-app/deploy/deploy/deploy.sh "$REMOTE:$STAGE/"
 
           ssh "${SSH_OPTS[@]}" "$REMOTE" \
-            "env SERVICE='$SERVICE' PORT='$PORT' BIND='$BIND' APP_DIR='${APP_DIR}' RETRAIN='$RETRAIN' bash '$STAGE/deploy.sh'; rc=\$?; rm -rf '$STAGE'; exit \$rc"
+            "env SERVICE='$SERVICE' PORT='$PORT' BIND='$BIND' APP_DIR='${APP_DIR}' bash '$STAGE/deploy.sh'; rc=\$?; rm -rf '$STAGE'; exit \$rc"
 
       - name: Check the public endpoint
         env:

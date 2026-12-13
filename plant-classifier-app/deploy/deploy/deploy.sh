@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 # Runs ON THE VPS as the unprivileged deploy user (NO sudo/root needed).
 # Expects the new code already unpacked into $APP_DIR/plant-classifier-app (the workflow streams it).
-# Idempotent: venv, requirements, models (only if missing), per-user service, restart, health check.
+# Idempotent: venv, requirements, per-user service, restart, health check.
+# Models are NOT built here: the model.yml workflow trains them on the GitHub runner and ships them.
 #
 # Env:
 #   APP_DIR   folder that contains plant-classifier-app/ (must be writable by this user)  [required]
 #   SERVICE   service name                  (default: plant-classifier)
 #   PORT      port the web page is served on (default: 8000; must be > 1024 without root)
 #   BIND      listen address (default: 127.0.0.1; 0.0.0.0 to serve domain:PORT directly)
-#   RETRAIN   "1" to rebuild models even if they exist
 set -euo pipefail
 
 SERVICE="${SERVICE:-plant-classifier}"
 PORT="${PORT:-8000}"
 BIND="${BIND:-127.0.0.1}"
-RETRAIN="${RETRAIN:-0}"
 APP_DIR="${APP_DIR:?APP_DIR is required}"
 
 [[ "$SERVICE" =~ ^[A-Za-z0-9_.@-]+$ ]] || { echo "bad SERVICE: $SERVICE" >&2; exit 1; }
@@ -36,12 +35,11 @@ venv/bin/pip install --quiet --upgrade pip
 venv/bin/pip install --quiet -r requirements.txt
 
 echo "==> Models"
-if [ "$RETRAIN" = "1" ] || [ ! -f models/linear_probe.pkl ] || [ ! -f models/labels.json ]; then
-  echo "Building models (downloads dataset, trains MLP, builds FAISS index)"
-  venv/bin/python scripts/prepare_data.py
-else
-  echo "Models present; skipping (set RETRAIN=1 to rebuild)"
-fi
+for f in linear_probe.pkl labels.json faiss.index faiss_meta.json; do
+  [ -s "models/$f" ] || { echo "missing models/$f: push a model_YYMMDD tag first (trains on the GitHub runner and uploads), then release again" >&2; exit 1; }
+done
+ls static/sample_images 2>/dev/null | head -1 | grep -q . || echo "warning: static/sample_images is empty (similar-image gallery will be blank)"
+echo "Models present"
 
 echo "==> (Re)starting service"
 svc_start "$APP" "" "$APP/venv/bin/uvicorn" app.main:app --host "$BIND" --port "$PORT"
